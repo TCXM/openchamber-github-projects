@@ -50,12 +50,17 @@ the checkout's absolute path in **Settings → Extensions** instead of its URL.
   GitHub, replaces the view only when it changes, and retains it on temporary
   failures. Manual refresh waits for GitHub; edits invalidate cached reads.
 - GitHub evaluates the filter syntax, including a saved view's original filter.
+  The filter runs as you type; press Enter to apply it immediately.
+- To add a draft, type a title in the last row of a table or at the bottom of a
+  board column and press Enter. Drafts created in single-select columns inherit
+  the column value and open in the item drawer. Paste a GitHub issue or pull
+  request URL into the same row to add an existing item.
 - Projects open in the first saved view, or in the requested view when a view
   link is supplied and still exists. Tabs show only GitHub's saved views.
   Projects without saved views show their items without a view tab.
   Saved views supply their visible columns and layout.
-  Boards use the first grouping field and its GitHub colors and descriptions;
-  the UI has no secondary grouping or saved sort reproduction.
+  Boards use GitHub's configured column field and its colors and descriptions.
+  Swimlanes and saved sort order are not reproduced.
   Roadmaps open as a table.
 - Pagination is explicit. In a table or board, counts show how many GitHub
   results have been loaded. Open item details to see all of its loaded field

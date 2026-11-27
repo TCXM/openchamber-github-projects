@@ -134,6 +134,8 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .search-input:focus-within { outline: 2px solid var(--focus); outline-offset: -1px; }
 .search-input span { color: var(--muted); }
 .search-input input { background: transparent; border: 0; padding: 4px 0; min-height: 32px; outline: none; }
+.search-input input::-webkit-search-cancel-button { display: none; }
+#clear-filter { flex: none; width: 28px; min-height: 28px; color: var(--muted); }
 .view-options { position: relative; flex: none; }
 .view-options summary { display: flex; align-items: center; gap: 6px; list-style: none; user-select: none; }
 .view-options summary::-webkit-details-marker { display: none; }
@@ -187,6 +189,15 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .column-description { color: var(--muted); font-size: .79rem; margin-top: 5px; overflow-wrap: anywhere; }
 .column-cards { display: grid; gap: 7px; align-content: start; }
 .column-empty { color: var(--muted); font-size: .76rem; padding: 12px 6px; text-align: center; }
+.add-item-row { min-width: 0; }
+.column > .add-item-row { margin-top: 6px; }
+.add-item-controls { display: flex; align-items: center; gap: 4px; }
+.add-item-controls button { flex: none; color: var(--muted); }
+.add-item-controls input { border-color: transparent; background: transparent; }
+.add-item-controls input:focus { border-color: var(--line); background: var(--surface); }
+.add-item-feedback:not(:empty) { padding: 2px 6px 4px; font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+.table-wrap tfoot td { padding: 3px 6px; }
+.table-wrap tfoot .add-item-row { width: min(430px, calc(100vw - 56px)); }
 .card {
   position: relative; min-width: 0; padding: 9px 10px; background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px;
@@ -531,7 +542,6 @@ dialog::backdrop { background: #0006; }
 .property-choice:hover { background: var(--hover); }
 .issue-property-picker > p:empty { display: none; }
 .detail-content dd { min-width: 0; }
-#add-item { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .column.drop-target { outline: 1px solid var(--focus); outline-offset: -2px; }
 .card:is(.drop-before, .drop-after)::before {
   content: ""; position: absolute; inset-inline: 0; height: 2px; border-radius: 2px;
@@ -549,7 +559,7 @@ dialog::backdrop { background: #0006; }
   resize: vertical; min-height: 100px; padding: 8px; border: 1px solid var(--line);
   border-radius: var(--control-radius); background: var(--surface); color: var(--text); font: inherit;
 }
-#editor-modes [aria-pressed="true"], #submit-editor { background: var(--hover); }
+#submit-editor { background: var(--hover); }
 
 @media (min-width: 930px) {
   .issue-layout { grid-template-columns: minmax(0, 1fr) minmax(255px, 29%); align-items: start; gap: 22px; }
@@ -567,8 +577,6 @@ dialog::backdrop { background: #0006; }
   .project-actions .badge { display: none; }
   .project-actions .icon-button { width: 32px; }
   .project-toolbar { margin-top: 10px; }
-  #add-item { font-size: .78rem; padding-inline: 6px; }
-  #add-item .icon { display: none; }
   .board { grid-auto-flow: row; grid-auto-columns: auto; gap: 8px; overflow: visible; }
   .column { min-height: 0; }
   .column-empty { padding: 5px; }

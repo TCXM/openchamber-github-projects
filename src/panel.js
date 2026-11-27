@@ -47,6 +47,7 @@ const icons = {
   pin: '<path d="m9.5 2 4.5 4.5-2.5 1-1.6 2 .1 2.5-1 1-2.9-2.9L2 14l3.9-4.1L3 7l1-1 2.5.1 2-1.6z"/>',
   more: '<circle cx="3.5" cy="8" r=".65"/><circle cx="8" cy="8" r=".65"/><circle cx="12.5" cy="8" r=".65"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  close: '<path d="m4 4 8 8m0-8-8 8"/>',
   planned: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5a3 3 0 0 1 3 3"/>',
   started: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5a3 3 0 1 1-3 3"/>',
   review: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5a3 3 0 1 1-2.6 1.5"/>',
@@ -638,6 +639,73 @@ function emptyState(title, description) {
   return box;
 }
 
+function canAddProjectItem() {
+  return project.viewerCanUpdate === true && $('archive').value !== 'archived';
+}
+
+function addItemRow(label, column = null) {
+  const key = JSON.stringify([project.id, selectedView?.id, $('layout').value, column?.fieldId, label]);
+  const existing = $('items').querySelector(`[data-add-row="${CSS.escape(key)}"]`);
+  if (existing) return existing;
+
+  const form = element('form', null, 'add-item-row');
+  form.dataset.addRow = key;
+  const controls = element('div', null, 'add-item-controls');
+  const input = element('input');
+  input.required = true;
+  input.maxLength = 2048;
+  input.placeholder = 'Type a title or paste a link';
+  input.setAttribute('aria-label', label);
+  const add = element('button', null, 'quiet icon-button');
+  add.title = label;
+  add.setAttribute('aria-label', label);
+  add.append(icon('plus'));
+  const feedback = element('p', null, 'muted add-item-feedback');
+  feedback.setAttribute('role', 'status');
+  controls.append(add, input);
+  form.append(controls, feedback);
+  bindForm(form, async () => {
+    const text = input.value.trim();
+    if (!text || add.disabled) return;
+    const link = /^https?:\/\//i.test(text);
+    if (link && !issueLinkKey(text)) {
+      feedback.textContent = 'Paste a GitHub issue or pull request URL.';
+      return;
+    }
+    if (!link && text.length > 256) {
+      feedback.textContent = 'Use a title of 256 characters or fewer.';
+      return;
+    }
+    const activeProjectId = project.id;
+    input.disabled = add.disabled = true;
+    feedback.textContent = 'Adding…';
+    try {
+      const result = await write(link ? 'add-item' : 'draft', link ? { url: text } : { title: text, body: '' });
+      let warning = '';
+      if (column && result.item?.id) {
+        try {
+          await write('field', { projectId: activeProjectId, itemId: result.item.id, ...column });
+        } catch (error) {
+          warning = `Draft created, but its column couldn’t be set: ${error.message}`;
+        }
+      }
+      input.value = '';
+      feedback.textContent = link ? 'Added to the project.' : 'Draft created.';
+      if (project?.id !== activeProjectId || $('project').hidden) return;
+      void loadItems();
+      if (result.item?.content && !$('detail').open) {
+        void showDetail(result.item);
+        if (warning) $('detail-feedback').textContent = warning;
+      } else if (warning) feedback.textContent = warning;
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      input.disabled = add.disabled = false;
+    }
+  }, add);
+  return form;
+}
+
 function renderTable(fields, rows) {
   const wrap = element('div', null, 'table-wrap');
   const table = element('table');
@@ -656,6 +724,16 @@ function renderTable(fields, rows) {
       const cell = row.insertCell();
       cell.append(fieldDisplay(values.get(field.id), field) ?? element('span', '—', 'muted'));
     }
+  }
+  if (canAddProjectItem()) {
+    if (!rows.length && appliedFilter?.text) {
+      const empty = body.insertRow().insertCell();
+      empty.colSpan = fields.length + 1;
+      empty.append(element('span', 'No matching items', 'muted'));
+    }
+    const cell = table.createTFoot().insertRow().insertCell();
+    cell.colSpan = fields.length + 1;
+    cell.append(addItemRow('Add item to table'));
   }
   wrap.append(table);
   return wrap;
@@ -745,6 +823,7 @@ function renderBoard(fields, rows, pending) {
     if (!groups.has(key)) groups.set(key, { name, color: value?.color, items: [] });
     groups.get(key).items.push(item);
   }
+  if (!groups.size && canAddProjectItem()) groups.set('group:', { name: 'Items', items: [] });
   const board = element('div', null, 'board');
   const canReorder = project.viewerCanUpdate === true && appliedFilter?.archive === 'active' &&
     ![...(pending?.values() ?? [])].some((move) => !move.field);
@@ -843,6 +922,13 @@ function renderBoard(fields, rows, pending) {
     }
     if (!group.items.length) cards.append(element('p', 'No items', 'column-empty'));
     column.append(header, cards);
+    if (canAddProjectItem()) {
+      const field = groupField?.dataType === 'SINGLE_SELECT' && (group.id || groupKey === 'group:');
+      const assignment = field ? {
+        fieldId: groupField.id, value: group.id ? { singleSelectOptionId: group.id } : null,
+      } : null;
+      column.append(addItemRow(`Add item to ${group.name}`, assignment));
+    }
     board.append(column);
   }
   return board;
@@ -865,12 +951,14 @@ function renderItems() {
   const horizontalPosition = previousBoard?.scrollLeft ?? 0;
   const verticalPosition = window.scrollY;
   const focusedItemId = document.activeElement?.closest('.card')?.dataset.itemId;
+  const focusedAddInput = document.activeElement?.closest('.add-item-row') ? document.activeElement : null;
   $('group-control').hidden = !isBoard;
   const hasGroups = isBoard && nodes(project.fields).find((field) => field.id === $('group').value)?.options?.length;
-  items.replaceChildren(rows.length || hasGroups
+  items.replaceChildren(rows.length || hasGroups || canAddProjectItem()
     ? isBoard ? renderBoard(fields, rows, pending) : renderTable(fields, rows)
     : emptyState('No matching items', 'Try another view or change your filter.'));
   const board = items.querySelector('.board');
+  if (focusedAddInput?.isConnected) focusedAddInput.focus({ preventScroll: true });
   if (board && previousBoard) {
     board.scrollLeft = horizontalPosition;
     window.scrollTo(window.scrollX, verticalPosition);
@@ -896,6 +984,7 @@ function showViews() {
     button.onclick = () => {
       if (button.getAttribute('aria-pressed') === 'true') return;
       useView(view);
+      clearViewItems();
       void loadItems();
     };
     return button;
@@ -910,14 +999,28 @@ function markSelectedView() {
   }
 }
 
+function viewLayout(view) {
+  return view?.layout === 'BOARD_LAYOUT' ? 'board' : 'table';
+}
+
+function viewColumn(view, projectData) {
+  if (view?.layout === 'BOARD_LAYOUT' && view.verticalGroupByFields) {
+    return nodes(view.verticalGroupByFields)[0]?.id ?? '';
+  }
+  return nodes(view?.groupByFields)[0]?.id ??
+    nodes(projectData.fields).find((field) => field.name.toLowerCase() === 'status')?.id ?? '';
+}
+
 function useView(view) {
+  clearTimeout(filterTimer);
   selectedView = view;
   markSelectedView();
   $('view-options').open = false;
-  $('layout').value = view?.layout === 'BOARD_LAYOUT' ? 'board' : 'table';
+  $('layout').value = viewLayout(view);
   $('filter').value = view?.filter ?? '';
+  updateClearFilter();
   const fields = nodes(project.fields).filter((field) => field.name !== 'Title');
-  const groupId = nodes(view?.groupByFields)[0]?.id ?? statusField()?.id ?? '';
+  const groupId = viewColumn(view, project);
   setOptions($('group'), [['', 'None'], ...fields.map((field) => [field.id, field.name])], groupId);
 }
 
@@ -935,6 +1038,7 @@ async function fetchViews(projectData, targetNumber = null, snapshot) {
 }
 
 async function loadProject(url, refresh = false, trigger = null) {
+  clearTimeout(filterTimer);
   const generation = ++projectGeneration;
   ++itemsGeneration;
   itemsLoading = false;
@@ -942,6 +1046,7 @@ async function loadProject(url, refresh = false, trigger = null) {
   stopOpeningProject();
   const sameProject = openUrl === url && !$('project').hidden;
   const previousView = sameProject ? selectedView : undefined;
+  const previousColumn = sameProject ? viewColumn(previousView, project) : '';
   const previousOptions = sameProject ? {
     layout: $('layout').value, group: $('group').value, archive: $('archive').value, filter: $('filter').value,
   } : null;
@@ -981,7 +1086,6 @@ async function loadProject(url, refresh = false, trigger = null) {
     $('title').textContent = data.title;
     $('project-closed').hidden = !data.closed;
     $('access-badge').hidden = data.viewerCanUpdate === true;
-    $('add-item').hidden = data.viewerCanUpdate !== true;
     $('description').textContent = data.shortDescription ?? '';
     $('description').hidden = !data.shortDescription;
     actorLine($('project-credit'), data.creator, data.createdAt, 'created');
@@ -996,22 +1100,24 @@ async function loadProject(url, refresh = false, trigger = null) {
     showViews();
     useView(selectedView);
     if (previousOptions && previousView?.id === selectedView?.id) {
-      $('layout').value = previousOptions.layout;
-      if ([...$('group').options].some((option) => option.value === previousOptions.group)) {
+      if (previousOptions.layout !== viewLayout(previousView)) $('layout').value = previousOptions.layout;
+      if (previousOptions.group !== previousColumn &&
+          [...$('group').options].some((option) => option.value === previousOptions.group)) {
         $('group').value = previousOptions.group;
       }
       $('archive').value = previousOptions.archive;
       if (previousOptions.filter !== (previousView?.filter ?? '')) $('filter').value = previousOptions.filter;
     }
+    updateClearFilter();
     const query = { text: $('filter').value.trim(), archive: $('archive').value };
     const filtered = query.text || query.archive !== 'active';
-    if (!filtered || displayedQuery?.text !== query.text || displayedQuery?.archive !== query.archive) {
+    if (!filtered) {
       appliedFilter = { text: '', archive: 'active' };
       setItems(data.items, false, true);
-      if (filtered) {
-        void loadItems(null, refresh);
-        viewGeneration = itemsGeneration;
-      }
+    } else if (displayedQuery?.text !== query.text || displayedQuery?.archive !== query.archive) {
+      if (!sameProject || appliedFilter?.text !== query.text || appliedFilter?.archive !== query.archive) clearViewItems();
+      void loadItems(null, refresh);
+      viewGeneration = itemsGeneration;
     } else if (boardDrag) {
       boardRenderDeferred = true;
     } else {
@@ -1043,6 +1149,17 @@ async function loadProject(url, refresh = false, trigger = null) {
   }
 }
 
+function clearViewItems() {
+  itemRows = [];
+  itemCursor = null;
+  totalCount = 0;
+  appliedFilter = null;
+  $('items').replaceChildren();
+  $('count').textContent = '';
+  $('more-items').hidden = true;
+  $('group-control').hidden = $('layout').value !== 'board';
+}
+
 function setItems(items, append = false, deferForDrag = false) {
   itemRows = append ? appendUnique(itemRows, nodes(items)) : nodes(items);
   itemCursor = next(items);
@@ -1053,6 +1170,16 @@ function setItems(items, append = false, deferForDrag = false) {
 
 let appliedFilter = null;
 let itemsLoading = false;
+let filterTimer;
+
+function updateClearFilter() {
+  $('clear-filter').hidden = !$('filter').value;
+}
+
+function applyProjectFilter() {
+  clearTimeout(filterTimer);
+  if (itemsLoading || appliedFilter?.text !== $('filter').value.trim()) void loadItems();
+}
 async function reconcileFilteredItems() {
   if (itemsLoading) return;
   const activeProject = project;
@@ -1314,29 +1441,12 @@ async function detailWrite(action, params, close = false, message) {
 }
 
 let editorItem;
-let editorMode;
 let editorMutation = false;
-function setEditorMode(mode) {
-  editorMode = mode;
-  const draft = mode === 'draft';
-  $('draft-mode').setAttribute('aria-pressed', String(draft));
-  $('link-mode').setAttribute('aria-pressed', String(!draft));
-  $('draft-title-label').hidden = !draft;
-  $('draft-body-label').hidden = !draft;
-  $('item-link-label').hidden = draft;
-  $('draft-title').required = draft;
-  $('item-link').required = !draft;
-}
-
-function openEditor(item = null) {
+function openEditor(item) {
   editorItem = item;
-  $('editor-title').textContent = item ? 'Edit draft' : 'Add item';
-  $('editor-modes').hidden = Boolean(item);
-  $('draft-title').value = item?.title ?? '';
-  $('draft-body').value = item?.body ?? '';
-  $('item-link').value = '';
+  $('draft-title').value = item.title;
+  $('draft-body').value = item.body ?? '';
   $('editor-feedback').textContent = '';
-  setEditorMode('draft');
   $('item-editor').showModal();
   $('draft-title').focus();
 }
@@ -1344,15 +1454,14 @@ function openEditor(item = null) {
 async function submitEditor() {
   if (editorMutation) return;
   editorMutation = true;
-  const action = editorMode === 'link' ? 'add-item' : editorItem ? 'edit-draft' : 'draft';
-  const params = editorMode === 'link' ? { url: $('item-link').value.trim() } : {
-    draftIssueId: editorItem?.id, title: $('draft-title').value.trim(), body: $('draft-body').value,
+  const params = {
+    draftIssueId: editorItem.id, title: $('draft-title').value.trim(), body: $('draft-body').value,
   };
   const controls = [...$('item-editor').querySelectorAll('button, input, textarea')];
   for (const control of controls) control.disabled = true;
   $('editor-feedback').textContent = 'Saving…';
   try {
-    await write(action, params);
+    await write('edit-draft', params);
     $('item-editor').close();
     if ($('detail').open) $('detail').close();
     await loadItems();
@@ -2450,6 +2559,7 @@ function init() {
   };
   $('retry-organizations').onclick = () => void loadOrganizations();
   $('back').onclick = () => {
+    clearTimeout(filterTimer);
     ++projectGeneration;
     ++itemsGeneration;
     itemsLoading = false;
@@ -2488,9 +2598,30 @@ function init() {
   $('layout').onchange = () => renderItems();
   $('group').onchange = () => renderItems();
   $('archive').onchange = () => void loadItems();
-  bindForm($('filter-form'), () => {
-    void loadItems();
-  });
+  $('filter-form').onsubmit = (event) => {
+    event.preventDefault();
+    applyProjectFilter();
+  };
+  $('filter').onkeydown = (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    applyProjectFilter();
+  };
+  $('filter').oninput = (event) => {
+    clearTimeout(filterTimer);
+    updateClearFilter();
+    if (!event.isComposing) filterTimer = setTimeout(applyProjectFilter, 350);
+  };
+  $('filter').oncompositionend = () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(applyProjectFilter, 350);
+  };
+  $('clear-filter').onclick = () => {
+    $('filter').value = '';
+    $('filter').focus();
+    updateClearFilter();
+    applyProjectFilter();
+  };
   $('more-items').onclick = () => void loadItems(itemCursor);
   $('more-views').onclick = async () => {
     const active = project;
@@ -2540,10 +2671,7 @@ function init() {
   };
   $('cancel-remove').onclick = () => $('remove-confirmation').close();
   $('item-editor').oncancel = (event) => { if (editorMutation) event.preventDefault(); };
-  $('add-item').onclick = () => openEditor();
   $('cancel-editor').onclick = () => $('item-editor').close();
-  $('draft-mode').onclick = () => setEditorMode('draft');
-  $('link-mode').onclick = () => setEditorMode('link');
   bindForm($('editor-form'), submitEditor);
   addProjectGroup('', 'Personal');
   void loadPinnedProjects();

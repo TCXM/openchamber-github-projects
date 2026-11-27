@@ -60,6 +60,7 @@ appendFileSync(${JSON.stringify(log)}, JSON.stringify(request) + '\\n');
 const result = operation === 'setIssueStatus' ? { issue: { id: 'content' } }
   : operation === 'closeIssue' ? { issue: { issueState: 'CLOSED' } }
   : operation === 'reopenIssue' ? { issue: { issueState: 'OPEN' } }
+  : operation === 'addProjectV2DraftIssue' ? { projectItem: { id: 'new-item', type: 'DRAFT_ISSUE', isArchived: false, content: { id: 'draft', title: request.variables.input.title } } }
   : operation === 'addComment' ? { commentEdge: { node: { id: 'comment', __typename: 'IssueComment', body: request.variables.input.body } } }
   : { id: 'result' };
 console.log(JSON.stringify({ data: { [operation]: result } }));
@@ -78,7 +79,15 @@ console.log(JSON.stringify({ data: { [operation]: result } }));
     { action: 'restore', itemId },
     { action: 'position', itemId, afterId: null },
     { action: 'remove', itemId, confirm: true },
-  ]) assert.equal((await editProject({ projectId, ...edit })).ok, true);
+  ]) {
+    const result = await editProject({ projectId, ...edit });
+    assert.equal(result.ok, true);
+    if (edit.action === 'draft') {
+      assert.deepEqual(result.item, {
+        id: 'new-item', type: 'DRAFT_ISSUE', isArchived: false, content: { id: 'draft', title: 'Draft' },
+      });
+    }
+  }
   for (const action of ['project-settings', 'create-view', 'edit-view']) {
     await assert.rejects(editProject({ projectId, action }), { status: 400, message: 'Unknown project edit.' });
   }
@@ -172,5 +181,7 @@ console.log(JSON.stringify({ data: {
   assert.match(calls[2][5], /ProjectV2FieldCommon \{ id name dataType isIssueField \}/);
   assert.match(calls[4][5], /ProjectV2FieldCommon \{ id name dataType isIssueField \}/);
   assert.ok(calls[5].includes('viewsAfter=views-cursor'));
+  assert.match(calls[2][5], /verticalGroupByFields\(first: 1\)/);
+  assert.match(calls[5][5], /verticalGroupByFields\(first: 1\)/);
   assert.ok(calls[7].includes('cursor=item-field-cursor'));
 });

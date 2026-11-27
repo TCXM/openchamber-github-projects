@@ -184,6 +184,7 @@ export async function readProject(url, cursor, fieldsAfter, viewsAfter, filter, 
         id name number layout filter
         fields(first: 50) { nodes { ... on ProjectV2FieldCommon { id } } ${pageInfo} }
         groupByFields(first: 1) { nodes { ... on ProjectV2FieldCommon { id } } }
+        verticalGroupByFields(first: 1) { nodes { ... on ProjectV2FieldCommon { id } } }
       }
       ${pageInfo}
     }
@@ -316,7 +317,7 @@ const writes = {
   reopenIssue: ['ReopenIssueInput', `issue { ${issueStateFields} }`],
   updateProjectV2ItemFieldValue: ['UpdateProjectV2ItemFieldValueInput', 'projectV2Item { id }'],
   clearProjectV2ItemFieldValue: ['ClearProjectV2ItemFieldValueInput', 'projectV2Item { id }'],
-  addProjectV2DraftIssue: ['AddProjectV2DraftIssueInput', 'projectItem { id }'],
+  addProjectV2DraftIssue: ['AddProjectV2DraftIssueInput', 'projectItem { id type isArchived content { ... on DraftIssue { id title } } }'],
   updateProjectV2DraftIssue: ['UpdateProjectV2DraftIssueInput', 'draftIssue { id }'],
   updateIssue: ['UpdateIssueInput', `issue { ${editedContent} }`],
   updateIssueIssueType: ['UpdateIssueIssueTypeInput', 'issue { id }'],
@@ -763,6 +764,7 @@ export async function editProject(body) {
       break;
     default: throw new RequestError(400, 'Unknown project edit.');
   }
-  await runEdit(operation, input);
+  const result = await runEdit(operation, input);
+  if (operation === 'addProjectV2DraftIssue') return { ok: true, item: result.projectItem };
   return { ok: true };
 }

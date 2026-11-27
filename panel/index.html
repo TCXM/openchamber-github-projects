@@ -61,18 +61,17 @@
           <div class="search-input">
             <span data-icon="search"></span>
             <input id="filter" type="search" aria-label="GitHub Projects filter" maxlength="1024" placeholder="Filter by keyword or field">
+            <button id="clear-filter" class="quiet icon-button" type="button" data-icon="close" aria-label="Clear filter" title="Clear filter" hidden></button>
           </div>
-          <button>Apply</button>
         </form>
         <details id="view-options" class="view-options">
           <summary data-icon="sliders">View</summary>
           <div class="options">
             <label>Layout <select id="layout" aria-label="Layout"><option value="table">Table</option><option value="board">Board</option></select></label>
-            <label id="group-control" hidden>Group by <select id="group" aria-label="Group by"></select></label>
+            <label id="group-control" hidden>Column by <select id="group" aria-label="Column by"></select></label>
             <label>Items <select id="archive" aria-label="Items"><option value="active">Active</option><option value="archived">Archived</option><option value="all">All</option></select></label>
           </div>
         </details>
-        <button id="add-item" data-icon="plus" hidden>Add item</button>
       </div>
       <div class="project-status">
         <p id="count" class="item-count" aria-live="polite"></p>
@@ -220,16 +219,11 @@
       </div>
     </dialog>
     <dialog id="item-editor" aria-labelledby="editor-title">
-      <div class="detail-toolbar"><strong id="editor-title">Add item</strong><button id="cancel-editor" class="quiet">Cancel</button></div>
+      <div class="detail-toolbar"><strong id="editor-title">Edit draft</strong><button id="cancel-editor" class="quiet">Cancel</button></div>
       <div class="detail-content">
-        <div id="editor-modes" class="controls">
-          <button id="draft-mode" aria-pressed="true">Draft</button>
-          <button id="link-mode" aria-pressed="false">Existing issue or PR</button>
-        </div>
         <form id="editor-form">
-          <label id="draft-title-label">Title <input id="draft-title" maxlength="256"></label>
-          <label id="draft-body-label">Description <textarea id="draft-body" rows="8" maxlength="60000"></textarea></label>
-          <label id="item-link-label" hidden>GitHub URL <input id="item-link" type="url" placeholder="https://github.com/owner/repo/issues/1"></label>
+          <label>Title <input id="draft-title" maxlength="256" required></label>
+          <label>Description <textarea id="draft-body" rows="8" maxlength="60000"></textarea></label>
           <p id="editor-feedback" role="status" aria-live="polite"></p>
           <button id="submit-editor">Save</button>
         </form>
