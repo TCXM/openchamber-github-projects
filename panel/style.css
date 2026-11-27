@@ -428,7 +428,7 @@ dialog::backdrop { background: #0006; }
 .post-menu[open] > summary { background: var(--hover); }
 .post-menu .item-actions-menu { color: var(--text); }
 .post-menu .item-actions-menu button > .icon { color: var(--muted); }
-.post-menu .post-edit-action { border-top: 1px solid var(--line); border-radius: 0; }
+.post-menu button + .post-edit-action { border-top-color: var(--line); border-radius: 0; }
 .post-menu-feedback:empty, .post-history .muted:empty { display: none; }
 .post-menu-feedback { padding: 4px 6px; overflow-wrap: anywhere; }
 .post-history { min-width: 0; }
