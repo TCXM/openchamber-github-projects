@@ -1474,23 +1474,36 @@ async function detailWrite(action, params, close = false, message) {
 
 let draftConversion;
 
+function updateConversionScope(conversion, search) {
+  if (!search) conversion.searchAll = false;
+  const button = $('convert-scope');
+  button.hidden = !search || /^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(search);
+  button.textContent = conversion.searchAll ? 'Search my repositories' : 'Search all GitHub';
+}
+
 async function loadConversionRepositories(conversion, cursor = null) {
   const search = $('convert-search').value.trim();
+  updateConversionScope(conversion, search);
   const request = ++conversion.request;
   const choices = $('convert-repositories');
   const more = $('convert-more');
   const feedback = $('convert-feedback');
   if (!cursor) {
     conversion.repositoryId = null;
+    conversion.shown.clear();
     $('submit-conversion').disabled = true;
     choices.replaceChildren();
   }
   more.hidden = true;
   feedback.textContent = 'Loading repositories…';
   try {
-    const data = await get('/conversion-repositories', { projectId: conversion.projectId, search, cursor });
+    const data = await get('/conversion-repositories', {
+      projectId: conversion.projectId, search, cursor, scope: conversion.searchAll ? 'all' : undefined,
+    });
     if (draftConversion !== conversion || request !== conversion.request) return;
     for (const repo of nodes(data)) {
+      if (conversion.shown.has(repo.id)) continue;
+      conversion.shown.add(repo.id);
       const row = element('label', null, 'convert-repository');
       const radio = element('input');
       radio.type = 'radio';
@@ -1505,8 +1518,9 @@ async function loadConversionRepositories(conversion, cursor = null) {
     const after = next(data);
     more.hidden = !after;
     more.onclick = () => void loadConversionRepositories(conversion, after);
-    feedback.textContent = choices.childElementCount ? '' : search
-      ? 'No matching repositories where you can create issues.' : 'Search for a repository where you can create issues.';
+    feedback.textContent = choices.childElementCount ? '' : !$('convert-scope').hidden && !conversion.searchAll
+      ? 'No matches in the project, your account, or your organizations.'
+      : search ? 'No matching repositories where you can create issues.' : 'Search for a repository where you can create issues.';
   } catch (error) {
     if (draftConversion === conversion && request === conversion.request) feedback.textContent = error.message;
   }
@@ -1516,7 +1530,7 @@ function openDraftConversion(item) {
   if (!canConvertDraft(item) || detailMutation || contentEdit || draftConversion) return;
   $('draft-item-menu').hidePopover();
   $('item-actions').open = false;
-  const conversion = { itemId: item.id, projectId: project.id, repositoryId: null, request: 0 };
+  const conversion = { itemId: item.id, projectId: project.id, repositoryId: null, request: 0, shown: new Set(), searchAll: false };
   draftConversion = conversion;
   $('convert-description').textContent = `Choose a repository for “${item.content.title}”. The issue will stay in this project.`;
   $('convert-search').value = '';
@@ -2753,6 +2767,13 @@ function init() {
     draftConversion = null;
   };
   $('cancel-conversion').onclick = () => conversionDialog.close();
+  $('convert-scope').onclick = () => {
+    const conversion = draftConversion;
+    if (!conversion) return;
+    clearTimeout(conversion.timer);
+    conversion.searchAll = !conversion.searchAll;
+    void loadConversionRepositories(conversion);
+  };
   $('convert-search').oninput = () => {
     const conversion = draftConversion;
     if (!conversion) return;
@@ -2762,6 +2783,7 @@ function init() {
     $('submit-conversion').disabled = true;
     $('convert-more').hidden = true;
     clearTimeout(conversion.timer);
+    updateConversionScope(conversion, $('convert-search').value.trim());
     conversion.timer = setTimeout(() => void loadConversionRepositories(conversion), 300);
   };
   $('convert-search').onkeydown = (event) => {

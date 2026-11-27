@@ -65,7 +65,7 @@ createServer(async (req, res) => {
         params.get('projectId'), params.get('itemId'), params.get('field'), (params.get('search') ?? '').trim().slice(0, 100), cursor,
       ));
       case '/conversion-repositories': return json(res, 200, await listConversionRepositories(
-        params.get('projectId'), (params.get('search') ?? '').trim().slice(0, 100), cursor,
+        params.get('projectId'), (params.get('search') ?? '').trim().slice(0, 100), cursor, params.get('scope') === 'all',
       ));
       case '/comment-choices': return json(res, 200, await listCommentChoices(
         params.get('kind'), params.get('repository'), (params.get('search') ?? '').trim().slice(0, 100), cursor,

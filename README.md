@@ -69,7 +69,10 @@ the checkout's absolute path in **Settings → Extensions** instead of its URL.
   request URL into the same row to add an existing item.
 - Edit draft titles and Markdown descriptions in place. To convert a draft
   without removing it from the project, choose **Convert to issue** in the
-  row, card, or item detail menu and select a repository.
+  row, card, or item detail menu and select a repository. Search starts with
+  linked repositories and the project's owner, then includes your account and
+  organizations. Enter `owner/repository` to look up an exact match, or choose
+  **Search all GitHub** to broaden the search.
 - Projects open in the first saved view, or in the requested view when a view
   link is supplied and still exists. Tabs show only GitHub's saved views.
   Projects without saved views show their items without a view tab.

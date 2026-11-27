@@ -426,7 +426,78 @@ const draftConversions = new Set();
 const repositoryChoice = 'id nameWithOwner isArchived hasIssuesEnabled viewerCanCreateIssues';
 const canCreateRepositoryIssue = (repo) => repo?.viewerCanCreateIssues && repo.hasIssuesEnabled && !repo.isArchived;
 
-export async function listConversionRepositories(projectId, search, cursor) {
+async function searchConversionRepositories(terms, cursor) {
+  const { search } = await graphql(`query($terms: String!, $cursor: String) {
+    search(type: REPOSITORY, query: $terms, first: 30, after: $cursor) {
+      nodes { ... on Repository { ${repositoryChoice} } } ${pageInfo}
+    }
+  }`, { terms, cursor });
+  return { ...search, nodes: search.nodes.filter(canCreateRepositoryIssue) };
+}
+
+async function searchProjectRepositories(id, term, cursor) {
+  const { node: project, viewer } = await graphql(`query($id: ID!) {
+    node(id: $id) { ... on ProjectV2 {
+      owner { ... on Organization { login } ... on User { login } }
+      ${cursor ? '' : `repositories(first: 100) { nodes { ${repositoryChoice} } ${pageInfo} }`}
+    } }
+    viewer { login organizations(first: 30, orderBy: {field: LOGIN, direction: ASC}) { nodes { login } ${pageInfo} } }
+  }`, { id });
+  if (!project?.owner?.login) throw new RequestError(404, 'GitHub project not found.');
+
+  const owner = project.owner.login.toLowerCase();
+  const accounts = new Set([viewer.login.toLowerCase()]);
+  for (let organizations = viewer.organizations; organizations;) {
+    for (const org of organizations.nodes) accounts.add(org.login.toLowerCase());
+    organizations = organizations.pageInfo.hasNextPage ? await listOrganizations(organizations.pageInfo.endCursor) : null;
+  }
+  accounts.delete(owner);
+  const groups = [[owner]];
+  const otherAccounts = [...accounts];
+  for (let start = 0; start < otherAccounts.length; start += 10) groups.push(otherAccounts.slice(start, start + 10));
+
+  const matches = new Map();
+  if (!cursor) {
+    const words = term.toLowerCase().split(/\s+/);
+    for (let linked = project.repositories; linked;) {
+      for (const repo of linked.nodes) {
+        if (canCreateRepositoryIssue(repo) && words.every((word) => repo.nameWithOwner.toLowerCase().includes(word))) {
+          matches.set(repo.id, repo);
+        }
+      }
+      if (!linked.pageInfo.hasNextPage) break;
+      const { node } = await graphql(`query($id: ID!, $after: String!) {
+        node(id: $id) { ... on ProjectV2 {
+          repositories(first: 100, after: $after) { nodes { ${repositoryChoice} } ${pageInfo} }
+        } }
+      }`, { id, after: linked.pageInfo.endCursor });
+      linked = node?.repositories;
+    }
+  }
+
+  const position = cursor && /^(\d+):(.*)$/.exec(cursor);
+  if (cursor && !position) throw new RequestError(400, 'Invalid repository search cursor.');
+  let index = position ? Number(position[1]) : 0;
+  let after = position?.[2] || null;
+  while (index < groups.length) {
+    const qualifiers = groups[index].map((login) => `user:${login}`).join(' ');
+    const page = await searchConversionRepositories(`${term} in:name archived:false ${qualifiers}`, after);
+    for (const repo of page.nodes) matches.set(repo.id, repo);
+    if (page.pageInfo.hasNextPage) {
+      if (matches.size) return { nodes: [...matches.values()], pageInfo: { hasNextPage: true, endCursor: `${index}:${page.pageInfo.endCursor}` } };
+      after = page.pageInfo.endCursor;
+      continue;
+    }
+    after = null;
+    index++;
+    if (matches.size >= 30 && index < groups.length) {
+      return { nodes: [...matches.values()], pageInfo: { hasNextPage: true, endCursor: `${index}:` } };
+    }
+  }
+  return { nodes: [...matches.values()] };
+}
+
+export async function listConversionRepositories(projectId, search, cursor, global = false) {
   const id = requiredId(projectId);
   const term = search.replace(/[^-\p{L}\p{N}_.\s]/gu, ' ').trim();
   const exact = /^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/.exec(search);
@@ -437,12 +508,9 @@ export async function listConversionRepositories(projectId, search, cursor) {
     }`, { owner: exact[1], name: exact[2] });
     connection = { nodes: [repository] };
   } else if (term) {
-    const { search: repositories } = await graphql(`query($terms: String!, $cursor: String) {
-      search(type: REPOSITORY, query: $terms, first: 30, after: $cursor) {
-        nodes { ... on Repository { ${repositoryChoice} } } ${pageInfo}
-      }
-    }`, { terms: `${term} in:name archived:false`, cursor });
-    connection = repositories;
+    return global
+      ? searchConversionRepositories(`${term} in:name archived:false`, cursor)
+      : searchProjectRepositories(id, term, cursor);
   } else {
     const { node } = await graphql(`query($id: ID!, $cursor: String) {
       node(id: $id) { ... on ProjectV2 {

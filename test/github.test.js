@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { editProject, listProjects, projectReference, readItem, readProject } from '../service/github.js';
+import { editProject, listConversionRepositories, listProjects, projectReference, readItem, readProject } from '../service/github.js';
 
 test('project URLs distinguish organization and personal projects and accept saved view links', () => {
   assert.deepEqual(projectReference('https://github.com/orgs/example-org/projects/17/views/2?filter=foo'), {
@@ -204,4 +204,46 @@ console.log(JSON.stringify({ data: {
   assert.match(calls[2][5], /verticalGroupByFields\(first: 1\)/);
   assert.match(calls[5][5], /verticalGroupByFields\(first: 1\)/);
   assert.ok(calls[7].includes('cursor=item-field-cursor'));
+});
+
+test('conversion searches project and account repositories before offering a global search', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'project-repository-search-'));
+  const originalPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = originalPath;
+    await rm(directory, { recursive: true });
+  });
+  await writeFile(join(directory, 'gh'), `#!${process.execPath}
+const args = process.argv.slice(2);
+const terms = args.find(arg => arg.startsWith('terms='));
+const repo = (nameWithOwner, writable = true) => ({
+  id: nameWithOwner, nameWithOwner, hasIssuesEnabled: true, viewerCanCreateIssues: writable,
+});
+const page = (nodes, endCursor = null) => ({ nodes, pageInfo: { hasNextPage: Boolean(endCursor), endCursor } });
+let data;
+if (!terms) {
+  data = {
+    node: { owner: { login: 'Project-Org' }, repositories: page([repo('linked/demo')]) },
+    viewer: { login: 'Me', organizations: page([{ login: 'Project-Org' }, { login: 'Team' }]) },
+  };
+} else if (terms === 'terms=demo in:name archived:false user:project-org') {
+  data = { search: args.includes('cursor=project-page')
+    ? page([repo('project-org/demo-next')])
+    : page([repo('project-org/demo'), repo('project-org/demo-read-only', false)], 'project-page') };
+} else if (terms === 'terms=demo in:name archived:false user:me user:team') {
+  data = { search: page([repo('me/demo'), repo('team/demo')]) };
+} else if (terms === 'terms=demo in:name archived:false') {
+  data = { search: page([repo('public/demo')]) };
+} else {
+  process.exit(1);
+}
+console.log(JSON.stringify({ data }));
+`, { mode: 0o755 });
+  process.env.PATH = [directory, originalPath].join(delimiter);
+  const names = (result) => result.nodes.map((repo) => repo.nameWithOwner);
+  const first = await listConversionRepositories('project', 'demo');
+  assert.deepEqual(names(first), ['linked/demo', 'project-org/demo']);
+  const second = await listConversionRepositories('project', 'demo', first.pageInfo.endCursor);
+  assert.deepEqual(names(second), ['project-org/demo-next', 'me/demo', 'team/demo']);
+  assert.deepEqual(names(await listConversionRepositories('project', 'demo', null, true)), ['public/demo']);
 });
