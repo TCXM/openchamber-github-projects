@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GitHub Projects</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="directory" class="directory">
+      <div class="directory-results">
+        <section id="pinned-projects" class="project-group" aria-labelledby="pinned-heading" hidden>
+          <h2 id="pinned-heading" data-icon="pin">Pinned</h2>
+          <div id="pinned-list" class="project-list"></div>
+        </section>
+        <div id="project-groups"></div>
+        <div id="organizations-loading" class="loading directory-loading" role="status" hidden></div>
+        <p id="organizations-feedback" class="muted" role="status" hidden></p>
+        <button id="retry-organizations" hidden>Retry organizations</button>
+      </div>
+      <footer class="directory-footer">
+        <details id="project-link" class="project-link">
+          <summary>Open by link</summary>
+          <form id="open-form" class="controls">
+            <input id="project-url" type="url" required aria-label="GitHub Project or view URL" placeholder="Paste a GitHub Project or view URL">
+            <button id="open-project-link"><span class="opening-label">Open</span></button>
+          </form>
+        </details>
+      </footer>
+    </section>
+    <section id="project" class="project" hidden>
+      <header class="project-header">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <button id="back" class="quiet" data-icon="back">Projects</button>
+          <span class="crumb-separator" aria-hidden="true">/</span>
+          <span id="project-ref"></span>
+        </nav>
+        <div class="project-heading">
+          <div class="project-identity">
+            <span class="app-mark" data-icon="project"></span>
+            <div class="project-title">
+              <div class="title-line"><h1 id="title"></h1><span id="project-closed" class="badge" hidden>Closed</span></div>
+              <p id="description" class="muted"></p>
+              <div id="project-credit" class="metadata actor-line" hidden></div>
+            </div>
+          </div>
+          <div class="controls project-actions">
+            <span id="access-badge" class="badge">Read-only</span>
+            <button id="refresh" class="icon-button" data-icon="refresh" title="Refresh" aria-label="Refresh"></button>
+            <button id="github" class="icon-button" data-icon="external" title="Open project on GitHub" aria-label="Open project on GitHub"></button>
+          </div>
+        </div>
+        <div class="views">
+          <nav id="view" class="view-tabs" aria-label="Saved project views"></nav>
+          <button id="more-views" class="icon-button" data-icon="more" title="Load more views" aria-label="Load more views" hidden></button>
+        </div>
+      </header>
+      <div class="project-toolbar">
+        <form id="filter-form" class="filter-form">
+          <div class="search-input">
+            <span data-icon="search"></span>
+            <input id="filter" type="search" aria-label="GitHub Projects filter" maxlength="1024" placeholder="Filter by keyword or field">
+          </div>
+          <button>Apply</button>
+        </form>
+        <details id="view-options" class="view-options">
+          <summary data-icon="sliders">View</summary>
+          <div class="options">
+            <label>Layout <select id="layout" aria-label="Layout"><option value="table">Table</option><option value="board">Board</option></select></label>
+            <label id="group-control" hidden>Group by <select id="group" aria-label="Group by"></select></label>
+            <label>Items <select id="archive" aria-label="Items"><option value="active">Active</option><option value="archived">Archived</option><option value="all">All</option></select></label>
+          </div>
+        </details>
+        <button id="add-item" data-icon="plus" hidden>Add item</button>
+      </div>
+      <div class="project-status">
+        <p id="count" class="item-count" aria-live="polite"></p>
+        <div id="items-loading" class="loading" role="status" hidden></div>
+        <div id="project-loading" class="loading" role="status" hidden></div>
+      </div>
+      <div id="items"></div>
+      <footer class="project-footer"><button id="more-items" hidden>Load more items</button></footer>
+    </section>
+    <p id="feedback" role="status" aria-live="polite"></p>
+    <dialog id="detail" aria-labelledby="detail-title">
+      <div class="detail-toolbar">
+        <button id="close-detail" class="quiet" data-icon="back" autofocus>Back to project</button>
+        <div class="detail-toolbar-actions">
+          <button id="item-github" class="icon-button" data-icon="external" title="Open item on GitHub" aria-label="Open item on GitHub" hidden></button>
+          <details id="item-actions" class="item-actions" hidden>
+            <summary class="icon-button" data-icon="more" title="Project item actions" aria-label="Project item actions"></summary>
+            <div class="item-actions-menu">
+              <button id="edit-draft" class="quiet" hidden>Edit draft</button>
+              <button id="archive-item" class="quiet" hidden>Archive in project</button>
+              <button id="remove-item" class="quiet danger" hidden>Remove from project</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div class="detail-content issue-detail">
+        <div id="issue-title-line" class="issue-title-line">
+          <h2 id="detail-title"></h2>
+          <button id="edit-issue-title" class="quiet icon-button" data-icon="pencil" aria-label="Edit title" title="Edit title" hidden></button>
+        </div>
+        <form id="title-edit-form" class="inline-title-edit" hidden>
+          <input id="content-edit-title" maxlength="256" aria-label="Title" required>
+          <div class="inline-edit-actions">
+            <button type="button" class="quiet" data-cancel-content>Cancel</button>
+            <button type="submit" class="inline-save">Save</button>
+          </div>
+          <p class="inline-edit-feedback" role="status"></p>
+        </form>
+        <div id="detail-meta" class="detail-meta"></div>
+        <div class="issue-layout">
+          <div class="issue-thread">
+            <article class="issue-post">
+              <header id="detail-author" class="issue-byline" hidden></header>
+              <div id="detail-loading" class="loading detail-loading" role="status" hidden></div>
+              <div id="detail-body" class="description"></div>
+              <form id="body-edit-form" class="inline-body-edit" aria-label="Edit description" hidden>
+                <p class="inline-edit-feedback" role="status"></p>
+                <div class="inline-edit-actions">
+                  <button type="button" class="quiet" data-cancel-content>Cancel</button>
+                  <button type="submit" class="inline-save">Save changes</button>
+                </div>
+              </form>
+            </article>
+            <section id="detail-activity" aria-label="GitHub activity" hidden>
+              <ol id="timeline" class="issue-timeline"></ol>
+              <div id="timeline-loading" class="loading" role="status" hidden></div>
+              <p id="timeline-error" class="muted" role="status" hidden></p>
+              <button id="timeline-more" hidden>Load more activity</button>
+            </section>
+            <form id="comment-form" class="comment-form" aria-labelledby="comment-heading" hidden>
+              <h3 id="comment-heading">Add a comment</h3>
+              <div id="comment-editor" class="comment-editor">
+                <div class="comment-toolbar">
+                  <div class="comment-modes" role="group" aria-label="Comment editor mode">
+                    <button id="comment-write" type="button" class="quiet" aria-pressed="true">Write</button>
+                    <button id="comment-preview-button" type="button" class="quiet" aria-pressed="false">Preview</button>
+                  </div>
+                  <div id="comment-format" class="comment-format" role="group" aria-label="Markdown formatting">
+                    <button type="button" class="quiet" data-format="heading" aria-label="Heading" title="Heading">H</button>
+                    <button type="button" class="quiet" data-format="bold" aria-label="Bold" title="Bold"><b>B</b></button>
+                    <button type="button" class="quiet" data-format="italic" aria-label="Italic" title="Italic"><i>I</i></button>
+                    <button type="button" class="quiet" data-format="quote" data-icon="quote" aria-label="Quote" title="Quote"></button>
+                    <button type="button" class="quiet" data-format="code" data-icon="code" aria-label="Code" title="Code"></button>
+                    <button type="button" class="quiet" data-format="link" data-icon="link" aria-label="Link" title="Link"></button>
+                    <span class="comment-format-divider" aria-hidden="true"></span>
+                    <button type="button" class="quiet" data-format="list" data-icon="list" aria-label="List" title="List"></button>
+                    <button type="button" class="quiet" data-format="numbered" data-icon="numbered" aria-label="Numbered list" title="Numbered list"></button>
+                    <button type="button" class="quiet" data-format="task" data-icon="task" aria-label="Task list" title="Task list"></button>
+                    <span class="comment-format-divider" aria-hidden="true"></span>
+                    <button type="button" class="quiet" data-token="@" aria-label="Mention a user" title="Mention a user">@</button>
+                    <button type="button" class="quiet" data-token="#" data-icon="reference" aria-label="Reference an issue or pull request" title="Reference an issue or pull request"></button>
+                    <button type="button" class="quiet" data-choice="commands" data-icon="command" aria-label="Markdown commands" title="Markdown commands" aria-expanded="false"></button>
+                    <button type="button" class="quiet" data-choice="replies" data-icon="reply" aria-label="Saved replies" title="Saved replies" aria-expanded="false"></button>
+                  </div>
+                </div>
+                <div id="comment-picker" class="comment-picker" role="group" aria-labelledby="comment-picker-title" hidden>
+                  <header id="comment-picker-title"></header>
+                  <div id="comment-choices" class="comment-choices" aria-labelledby="comment-picker-title"></div>
+                  <button id="comment-choices-more" type="button" hidden>Load more</button>
+                  <p id="comment-picker-feedback" class="muted" role="status"></p>
+                </div>
+                <div class="comment-content">
+                  <textarea id="comment-body" aria-label="Comment" maxlength="60000" rows="5" placeholder="Use Markdown to format your comment"></textarea>
+                  <div id="comment-preview" class="description" hidden></div>
+                  <button id="comment-files" type="button" class="quiet" data-icon="paperclip">Add files on GitHub</button>
+                </div>
+              </div>
+              <p id="comment-feedback" role="status"></p>
+              <div class="comment-actions">
+                <div id="issue-state-actions" class="issue-state-actions" hidden>
+                  <button id="change-issue-state" type="button"></button>
+                  <details id="issue-close-reasons" class="item-actions">
+                    <summary class="icon-button" data-icon="chevronDown" aria-label="Choose a closing reason" title="Choose a closing reason"></summary>
+                    <div class="item-actions-menu close-reason-menu">
+                      <button type="button" class="quiet" data-reason="COMPLETED">
+                        <span class="reason-check" data-icon="check" aria-hidden="true"></span>
+                        <span class="reason-icon" data-icon="completed"></span>
+                        <span><strong>Close as completed</strong><small>Done, fixed, or resolved</small></span>
+                      </button>
+                      <button type="button" class="quiet" data-reason="NOT_PLANNED">
+                        <span class="reason-check" data-icon="check" aria-hidden="true"></span>
+                        <span class="reason-icon" data-icon="skipped"></span>
+                        <span><strong>Close as not planned</strong><small>Won’t fix or can’t reproduce</small></span>
+                      </button>
+                    </div>
+                  </details>
+                </div>
+                <button id="post-comment" type="submit" disabled>Comment</button>
+              </div>
+            </form>
+          </div>
+          <aside id="detail-sidebar" class="issue-sidebar" aria-label="Item metadata" hidden>
+            <details id="detail-properties">
+              <summary><span>Properties</span><span id="detail-field-count" class="badge"></span></summary>
+              <div id="detail-assignees"></div>
+              <div id="detail-repository-fields"></div>
+              <section id="detail-project-fields" class="issue-side-section" hidden>
+                <h3>Projects</h3>
+                <div class="issue-project-card">
+                  <div id="detail-project-name" class="issue-project-name"></div>
+                  <dl id="detail-fields"></dl>
+                </div>
+              </section>
+            </details>
+          </aside>
+        </div>
+        <p id="detail-feedback" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+    <dialog id="remove-confirmation" aria-labelledby="remove-heading">
+      <div class="detail-toolbar"><strong id="remove-heading">Remove item</strong><button id="cancel-remove" class="quiet" autofocus>Cancel</button></div>
+      <div class="detail-content">
+        <p id="remove-description"></p>
+        <button id="confirm-remove" class="danger detail-actions">Remove item</button>
+      </div>
+    </dialog>
+    <dialog id="item-editor" aria-labelledby="editor-title">
+      <div class="detail-toolbar"><strong id="editor-title">Add item</strong><button id="cancel-editor" class="quiet">Cancel</button></div>
+      <div class="detail-content">
+        <div id="editor-modes" class="controls">
+          <button id="draft-mode" aria-pressed="true">Draft</button>
+          <button id="link-mode" aria-pressed="false">Existing issue or PR</button>
+        </div>
+        <form id="editor-form">
+          <label id="draft-title-label">Title <input id="draft-title" maxlength="256"></label>
+          <label id="draft-body-label">Description <textarea id="draft-body" rows="8" maxlength="60000"></textarea></label>
+          <label id="item-link-label" hidden>GitHub URL <input id="item-link" type="url" placeholder="https://github.com/owner/repo/issues/1"></label>
+          <p id="editor-feedback" role="status" aria-live="polite"></p>
+          <button id="submit-editor">Save</button>
+        </form>
+      </div>
+    </dialog>
+  </main>
+  <script src="main.js"></script>
+</body>
+</html>
