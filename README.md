@@ -14,6 +14,18 @@ open its native GitHub page through OpenChamber's link-opening preference.
 The extension focuses on day-to-day item work, such as comments and status
 updates. Project settings and saved view configuration are managed on GitHub.
 
+## Screenshots
+
+![A GitHub Projects board in OpenChamber with Backlog, Todo, In progress, and Done columns](docs/screenshots/project-board.png)
+
+**Project board.** Switch between saved views, filter cards, and add an item at the bottom of a column.
+
+![An issue drawer with a Markdown checklist, activity, a comment editor, and editable project fields](docs/screenshots/issue-detail.png)
+
+**Issue detail.** Read the discussion and update the checklist, comments, status, or project fields without leaving the board.
+
+Both screenshots use demo data.
+
 ## Install
 
 1. Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`
