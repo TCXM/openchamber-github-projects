@@ -31,24 +31,17 @@
     </section>
     <section id="project" class="project" hidden>
       <header class="project-header">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <button id="back" class="quiet" data-icon="back">Projects</button>
-          <span class="crumb-separator" aria-hidden="true">/</span>
-          <span id="project-ref"></span>
-        </nav>
         <div class="project-heading">
-          <div class="project-identity">
-            <span class="app-mark" data-icon="project"></span>
-            <div class="project-title">
-              <div class="title-line"><h1 id="title"></h1><span id="project-closed" class="badge" hidden>Closed</span></div>
-              <p id="description" class="muted"></p>
-              <div id="project-credit" class="metadata actor-line" hidden></div>
-            </div>
-          </div>
-          <div class="controls project-actions">
+          <nav aria-label="Projects">
+            <button id="back" class="quiet icon-button" data-icon="back" title="Back to projects" aria-label="Back to projects"></button>
+          </nav>
+          <h1 id="title"></h1>
+          <span id="project-closed" class="badge" hidden>Closed</span>
+          <span id="project-ref" class="metadata"></span>
+          <div class="project-actions">
             <span id="access-badge" class="badge">Read-only</span>
-            <button id="refresh" class="icon-button" data-icon="refresh" title="Refresh" aria-label="Refresh"></button>
-            <button id="github" class="icon-button" data-icon="external" title="Open project on GitHub" aria-label="Open project on GitHub"></button>
+            <button id="refresh" class="quiet icon-button" data-icon="refresh" title="Refresh" aria-label="Refresh"></button>
+            <button id="github" class="quiet icon-button" data-icon="external" title="Open project on GitHub" aria-label="Open project on GitHub"></button>
           </div>
         </div>
         <div class="views">
@@ -70,11 +63,11 @@
             <label>Layout <select id="layout" aria-label="Layout"><option value="table">Table</option><option value="board">Board</option></select></label>
             <label id="group-control" hidden>Column by <select id="group" aria-label="Column by"></select></label>
             <label>Items <select id="archive" aria-label="Items"><option value="active">Active</option><option value="archived">Archived</option><option value="all">All</option></select></label>
+            <p id="count" class="item-count" aria-live="polite"></p>
           </div>
         </details>
       </div>
       <div class="project-status">
-        <p id="count" class="item-count" aria-live="polite"></p>
         <div id="items-loading" class="loading" role="status" hidden></div>
         <div id="project-loading" class="loading" role="status" hidden></div>
       </div>

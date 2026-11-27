@@ -1114,13 +1114,12 @@ async function loadProject(url, refresh = false, trigger = null) {
     project = data;
     openUrl = url;
     const source = new URL(data.url).pathname.split('/');
-    $('project-ref').textContent = `${source[2]} / #${data.number}`;
+    const reference = `${source[2]} / #${data.number}`;
+    $('project-ref').textContent = reference;
     $('title').textContent = data.title;
+    $('title').title = [data.title, reference, data.shortDescription].filter(Boolean).join('\n');
     $('project-closed').hidden = !data.closed;
     $('access-badge').hidden = data.viewerCanUpdate === true;
-    $('description').textContent = data.shortDescription ?? '';
-    $('description').hidden = !data.shortDescription;
-    actorLine($('project-credit'), data.creator, data.createdAt, 'created');
     $('archive').value = 'active';
     $('more-items').disabled = false;
     $('more-views').disabled = false;
