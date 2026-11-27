@@ -90,7 +90,7 @@
           <details id="item-actions" class="item-actions" hidden>
             <summary class="icon-button" data-icon="more" title="Project item actions" aria-label="Project item actions"></summary>
             <div class="item-actions-menu">
-              <button id="edit-draft" class="quiet" hidden>Edit draft</button>
+              <button id="convert-detail" class="quiet" data-icon="issue" hidden>Convert to issue</button>
               <button id="archive-item" class="quiet" hidden>Archive in project</button>
               <button id="remove-item" class="quiet danger" hidden>Remove from project</button>
             </div>
@@ -218,16 +218,22 @@
         <button id="confirm-remove" class="danger detail-actions">Remove item</button>
       </div>
     </dialog>
-    <dialog id="item-editor" aria-labelledby="editor-title">
-      <div class="detail-toolbar"><strong id="editor-title">Edit draft</strong><button id="cancel-editor" class="quiet">Cancel</button></div>
-      <div class="detail-content">
-        <form id="editor-form">
-          <label>Title <input id="draft-title" maxlength="256" required></label>
-          <label>Description <textarea id="draft-body" rows="8" maxlength="60000"></textarea></label>
-          <p id="editor-feedback" role="status" aria-live="polite"></p>
-          <button id="submit-editor">Save</button>
-        </form>
-      </div>
+    <div id="draft-item-menu" class="item-actions-menu" popover>
+      <button id="convert-from-row" type="button" class="quiet" data-icon="issue">Convert to issue</button>
+    </div>
+    <dialog id="convert-draft-dialog" aria-labelledby="convert-heading">
+      <h3 id="convert-heading">Convert to issue</h3>
+      <form id="convert-form">
+        <p id="convert-description" class="muted"></p>
+        <input id="convert-search" type="search" aria-label="Find a repository" placeholder="Search or enter owner/repository" maxlength="100" autofocus>
+        <div id="convert-repositories" aria-label="Repositories" role="group"></div>
+        <button id="convert-more" class="quiet" type="button" hidden>Load more repositories</button>
+        <p id="convert-feedback" class="muted" role="status"></p>
+        <div class="inline-edit-actions">
+          <button id="cancel-conversion" type="button" class="quiet">Cancel</button>
+          <button id="submit-conversion" type="submit" class="inline-save" disabled>Convert</button>
+        </div>
+      </form>
     </dialog>
   </main>
   <script src="main.js"></script>

@@ -706,6 +706,29 @@ function addItemRow(label, column = null) {
   return form;
 }
 
+let draftMenuItem;
+
+function draftMenuButton(item, board = false) {
+  const button = element('button', null, 'quiet icon-button draft-menu-button');
+  button.setAttribute('aria-label', `Actions for ${item.content.title}`);
+  button.setAttribute('aria-controls', 'draft-item-menu');
+  button.append(icon(board ? 'more' : 'chevronDown'));
+  button.onclick = () => {
+    const menu = $('draft-item-menu');
+    draftMenuItem = item;
+    menu.showPopover();
+    const anchor = button.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(anchor.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${anchor.bottom + menu.offsetHeight + 8 <= window.innerHeight
+      ? anchor.bottom + 4 : Math.max(4, anchor.top - menu.offsetHeight - 4)}px`;
+  };
+  return button;
+}
+
+function canConvertDraft(item) {
+  return project.viewerCanUpdate === true && item.type === 'DRAFT_ISSUE' && !item.isArchived && Boolean(item.content);
+}
+
 function renderTable(fields, rows) {
   const wrap = element('div', null, 'table-wrap');
   const table = element('table');
@@ -718,7 +741,14 @@ function renderTable(fields, rows) {
   const body = table.createTBody();
   for (const item of rows) {
     const row = body.insertRow();
-    row.insertCell().append(itemHeading(item));
+    const heading = itemHeading(item);
+    if (canConvertDraft(item)) {
+      const title = element('div', null, 'table-item-cell');
+      title.append(draftMenuButton(item), heading);
+      row.insertCell().append(title);
+    } else {
+      row.insertCell().append(heading);
+    }
     const values = fieldMap(item);
     for (const field of fields) {
       const cell = row.insertCell();
@@ -888,6 +918,7 @@ function renderBoard(fields, rows, pending) {
       const values = fieldMap(item);
       const avatars = assigneeAvatars(item, values, assigneesField);
       card.append(itemHeading(item, avatars));
+      if (canConvertDraft(item) && !pending?.has(item.id)) card.querySelector('.item-meta').append(draftMenuButton(item, true));
       if (pending?.has(item.id)) {
         card.querySelector('.item-title').disabled = true;
         const syncing = element('span', null, 'card-sync loading');
@@ -935,6 +966,7 @@ function renderBoard(fields, rows, pending) {
 }
 
 function renderItems() {
+  $('draft-item-menu').hidePopover();
   boardRenderDeferred = false;
   const allFields = nodes(project.fields).filter((field) => field.name !== 'Title');
   const chosenFields = new Set(nodes(selectedView?.fields).map((field) => field.id));
@@ -1440,35 +1472,76 @@ async function detailWrite(action, params, close = false, message) {
   }
 }
 
-let editorItem;
-let editorMutation = false;
-function openEditor(item) {
-  editorItem = item;
-  $('draft-title').value = item.title;
-  $('draft-body').value = item.body ?? '';
-  $('editor-feedback').textContent = '';
-  $('item-editor').showModal();
-  $('draft-title').focus();
+let draftConversion;
+
+async function loadConversionRepositories(conversion, cursor = null) {
+  const search = $('convert-search').value.trim();
+  const request = ++conversion.request;
+  const choices = $('convert-repositories');
+  const more = $('convert-more');
+  const feedback = $('convert-feedback');
+  if (!cursor) {
+    conversion.repositoryId = null;
+    $('submit-conversion').disabled = true;
+    choices.replaceChildren();
+  }
+  more.hidden = true;
+  feedback.textContent = 'Loading repositories…';
+  try {
+    const data = await get('/conversion-repositories', { projectId: conversion.projectId, search, cursor });
+    if (draftConversion !== conversion || request !== conversion.request) return;
+    for (const repo of nodes(data)) {
+      const row = element('label', null, 'convert-repository');
+      const radio = element('input');
+      radio.type = 'radio';
+      radio.name = 'repository';
+      radio.onchange = () => {
+        conversion.repositoryId = repo.id;
+        $('submit-conversion').disabled = false;
+      };
+      row.append(radio, icon('repo'), element('span', repo.nameWithOwner));
+      choices.append(row);
+    }
+    const after = next(data);
+    more.hidden = !after;
+    more.onclick = () => void loadConversionRepositories(conversion, after);
+    feedback.textContent = choices.childElementCount ? '' : search
+      ? 'No matching repositories where you can create issues.' : 'Search for a repository where you can create issues.';
+  } catch (error) {
+    if (draftConversion === conversion && request === conversion.request) feedback.textContent = error.message;
+  }
 }
 
-async function submitEditor() {
-  if (editorMutation) return;
-  editorMutation = true;
-  const params = {
-    draftIssueId: editorItem.id, title: $('draft-title').value.trim(), body: $('draft-body').value,
-  };
-  const controls = [...$('item-editor').querySelectorAll('button, input, textarea')];
+function openDraftConversion(item) {
+  if (!canConvertDraft(item) || detailMutation || contentEdit || draftConversion) return;
+  $('draft-item-menu').hidePopover();
+  $('item-actions').open = false;
+  const conversion = { itemId: item.id, projectId: project.id, repositoryId: null, request: 0 };
+  draftConversion = conversion;
+  $('convert-description').textContent = `Choose a repository for “${item.content.title}”. The issue will stay in this project.`;
+  $('convert-search').value = '';
+  $('convert-draft-dialog').showModal();
+  void loadConversionRepositories(conversion);
+}
+
+async function submitDraftConversion() {
+  if (!draftConversion?.repositoryId || detailMutation) return;
+  const { itemId, projectId, repositoryId } = draftConversion;
+  detailMutation = true;
+  const controls = [...$('convert-form').querySelectorAll('input, button')].filter((control) => !control.disabled);
   for (const control of controls) control.disabled = true;
-  $('editor-feedback').textContent = 'Saving…';
+  const feedback = $('convert-feedback');
+  feedback.textContent = 'Converting…';
   try {
-    await write('edit-draft', params);
-    $('item-editor').close();
-    if ($('detail').open) $('detail').close();
-    await loadItems();
+    const { item } = await write('convert-draft', { itemId, projectId, repositoryId });
+    $('convert-draft-dialog').close();
+    void loadItems();
+    void showDetail(item);
+    $('detail-feedback').textContent = `Converted to issue #${item.content.number}.`;
   } catch (error) {
-    $('editor-feedback').textContent = error.message;
+    feedback.textContent = error.message;
   } finally {
-    editorMutation = false;
+    detailMutation = false;
     for (const control of controls) control.disabled = false;
   }
 }
@@ -1965,7 +2038,7 @@ function setCommentPreview(preview) {
   $('comment-body').hidden = preview;
   $('comment-format').hidden = preview;
   $('comment-preview').hidden = !preview;
-  $('comment-files').hidden = preview;
+  $('comment-files').hidden = preview || !commentItem?.content.url;
   $('comment-write').setAttribute('aria-pressed', String(!preview));
   $('comment-preview-button').setAttribute('aria-pressed', String(preview));
   if (preview) {
@@ -2316,7 +2389,7 @@ async function showDetail(item) {
   $('detail-properties').open = wideIssueLayout.matches;
   $('detail-fields').replaceChildren();
   $('detail-feedback').textContent = '';
-  $('edit-draft').hidden = true;
+  $('convert-detail').hidden = true;
   $('archive-item').hidden = true;
   $('remove-item').hidden = true;
   $('item-github').hidden = !item.content.url;
@@ -2354,7 +2427,7 @@ async function showDetail(item) {
     // Keep focus and pending selections during a background refresh.
     if ($('detail-sidebar').contains(document.activeElement) || $('detail-meta').querySelector('details[open]') ||
         $('detail-sidebar').querySelector('.issue-property-editor[open]') ||
-        $('item-editor').open || contentEdit || $('detail-author').querySelector('details[open]') ||
+        $('convert-draft-dialog').open || contentEdit || $('detail-author').querySelector('details[open]') ||
         $('remove-confirmation').open) return;
     const list = $('detail-fields');
     list.replaceChildren();
@@ -2362,8 +2435,8 @@ async function showDetail(item) {
     const canEdit = project.viewerCanUpdate === true && !item.isArchived;
     const fieldValues = new Map(fields.map((value) => [value.field?.id, value]));
     issueMeta(item, content);
-    const canEditContent = !draft && content?.viewerCanUpdate === true;
-    const canToggleTask = !item.isArchived && (draft ? canEdit : canEditContent);
+    const canEditContent = Boolean(content?.id && (draft ? canEdit : content.viewerCanUpdate === true));
+    const canToggleTask = !item.isArchived && canEditContent;
     const renderContent = () => {
       issueTitle(item, content?.title ?? item.content.title);
       $('edit-issue-title').hidden = !canEditContent;
@@ -2372,13 +2445,13 @@ async function showDetail(item) {
       actorLine(credit, content?.author ?? content?.creator, content?.createdAt, draft ? 'created' : 'opened');
       const byline = $('detail-author');
       byline.replaceChildren(credit);
-      if (!draft && content) {
+      if (content && (!draft || canEditContent || content.body)) {
         const actions = element('div', null, 'post-header-actions');
         if (content.lastEditedAt) actions.append(editHistory(item, content));
         actions.append(postActions(content, canEditContent ? () => openContentEditor(item, content, 'body', renderContent) : null));
         byline.append(actions);
       }
-      byline.hidden = credit.hidden && (draft || !content);
+      byline.hidden = credit.hidden && byline.childElementCount === 1;
       showDescription(content?.body, content?.url ?? project.url, canToggleTask ? async (line, checked) => {
         const expectedBody = content.body;
         const updated = updateTask(expectedBody, line, checked);
@@ -2386,6 +2459,11 @@ async function showDetail(item) {
         content.body = updated;
         return true;
       } : null);
+      if (draft && canEditContent && !content.body) {
+        const addDescription = element('button', 'Add a description', 'quiet');
+        addDescription.onclick = () => openContentEditor(item, content, 'body', renderContent);
+        $('detail-body').replaceChildren(addDescription);
+      }
     };
     renderContent();
     const assignees = content?.assignees;
@@ -2421,11 +2499,8 @@ async function showDetail(item) {
     $('detail-project-name').replaceChildren(icon('project'), element('strong', project.title));
     $('detail-project-fields').hidden = !list.childElementCount;
     $('detail-sidebar').hidden = false;
-    $('edit-draft').hidden = !canEdit || item.type !== 'DRAFT_ISSUE' || !data.content?.id;
-    $('edit-draft').onclick = () => {
-      $('item-actions').open = false;
-      openEditor(data.content);
-    };
+    $('convert-detail').hidden = !canConvertDraft(item) || !content?.id;
+    $('convert-detail').onclick = () => openDraftConversion(item);
     $('archive-item').hidden = project.viewerCanUpdate !== true;
     $('archive-item').textContent = item.isArchived ? 'Restore to project' : 'Archive in project';
     $('archive-item').onclick = () => {
@@ -2454,7 +2529,7 @@ async function showDetail(item) {
       $('comment-form').hidden = true;
       $('detail-author').hidden = true;
       $('edit-issue-title').hidden = true;
-      $('edit-draft').hidden = true;
+      $('convert-detail').hidden = true;
       $('archive-item').hidden = true;
       $('remove-item').hidden = true;
       $('item-actions').hidden = true;
@@ -2670,9 +2745,34 @@ function init() {
     if (!detailMutation && contentEdit) closeContentEditor();
   };
   $('cancel-remove').onclick = () => $('remove-confirmation').close();
-  $('item-editor').oncancel = (event) => { if (editorMutation) event.preventDefault(); };
-  $('cancel-editor').onclick = () => $('item-editor').close();
-  bindForm($('editor-form'), submitEditor);
+  $('convert-from-row').onclick = () => { if (draftMenuItem) openDraftConversion(draftMenuItem); };
+  const conversionDialog = $('convert-draft-dialog');
+  conversionDialog.oncancel = (event) => { if (detailMutation) event.preventDefault(); };
+  conversionDialog.onclose = () => {
+    clearTimeout(draftConversion?.timer);
+    draftConversion = null;
+  };
+  $('cancel-conversion').onclick = () => conversionDialog.close();
+  $('convert-search').oninput = () => {
+    const conversion = draftConversion;
+    if (!conversion) return;
+    ++conversion.request;
+    conversion.repositoryId = null;
+    $('convert-repositories').replaceChildren();
+    $('submit-conversion').disabled = true;
+    $('convert-more').hidden = true;
+    clearTimeout(conversion.timer);
+    conversion.timer = setTimeout(() => void loadConversionRepositories(conversion), 300);
+  };
+  $('convert-search').onkeydown = (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!draftConversion) return;
+    clearTimeout(draftConversion.timer);
+    void loadConversionRepositories(draftConversion);
+  };
+  bindForm($('convert-form'), submitDraftConversion, $('submit-conversion'));
   addProjectGroup('', 'Personal');
   void loadPinnedProjects();
   void loadOrganizations();

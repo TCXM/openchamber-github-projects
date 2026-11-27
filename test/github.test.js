@@ -31,9 +31,17 @@ test('write commands use fixed mutations and send validated variables through st
   await writeFile(join(directory, 'gh'), `#!${process.execPath}
 const { appendFileSync, readFileSync } = require('node:fs');
 if (!process.argv.includes('--input')) {
+  if (process.argv.some((arg) => arg.startsWith('itemId='))) {
+    const item = { project: { id: 'project', viewerCanUpdate: true }, content: {
+      __typename: process.argv.includes('itemId=issue') ? 'Issue' : 'DraftIssue',
+    } };
+    const repository = { viewerCanCreateIssues: !process.argv.includes('repositoryId=readonly'), hasIssuesEnabled: true };
+    console.log(JSON.stringify({ data: { item, repository } }));
+    process.exit(0);
+  }
   const item = process.argv.find((arg) => arg.startsWith('id='))?.slice(3);
   const type = { item: 'DraftIssue', issue: 'Issue', closed: 'Issue', pull: 'PullRequest' }[item];
-  const node = { project: { id: 'project', viewerCanUpdate: true }, content: { id: 'content', __typename: type, viewerCanUpdate: true, viewerCanAssign: true, viewerCanLabel: true } };
+  const node = { project: { id: 'project', viewerCanUpdate: true }, content: { id: 'content', title: 'Original', body: '', __typename: type, viewerCanUpdate: true, viewerCanAssign: true, viewerCanLabel: true } };
   if (type === 'DraftIssue' && !process.argv.find((arg) => arg.startsWith('query=') && arg.includes('on DraftIssue'))) {
     node.content = {};
   }
@@ -61,6 +69,8 @@ const result = operation === 'setIssueStatus' ? { issue: { id: 'content' } }
   : operation === 'closeIssue' ? { issue: { issueState: 'CLOSED' } }
   : operation === 'reopenIssue' ? { issue: { issueState: 'OPEN' } }
   : operation === 'addProjectV2DraftIssue' ? { projectItem: { id: 'new-item', type: 'DRAFT_ISSUE', isArchived: false, content: { id: 'draft', title: request.variables.input.title } } }
+  : operation === 'updateProjectV2DraftIssue' ? { draftIssue: { id: 'content', ...request.variables.input } }
+  : operation === 'convertProjectV2DraftIssueItemToIssue' ? { item: { id: 'item', type: 'ISSUE', content: { url: 'https://github.com/me/repo/issues/1' } } }
   : operation === 'addComment' ? { commentEdge: { node: { id: 'comment', __typename: 'IssueComment', body: request.variables.input.body } } }
   : { id: 'result' };
 console.log(JSON.stringify({ data: { [operation]: result } }));
@@ -116,13 +126,21 @@ console.log(JSON.stringify({ data: { [operation]: result } }));
   await assert.rejects(editProject({ projectId, itemId, fieldId, action: 'field', value: { number: 3, date: 'x' } }), { status: 400 });
   await assert.rejects(editProject({ projectId, action: 'add-item', url: 'https://example.com/me/repo/pull/17' }), { status: 400 });
   await assert.rejects(editProject({ projectId, action: 'remove', itemId }), { status: 400 });
+  const change = { projectId, action: 'edit-content', itemId, field: 'title', expected: 'Original', value: 'Edited' };
+  assert.equal((await editProject(change)).content.title, 'Edited');
+  await assert.rejects(editProject({ ...change, expected: 'Stale' }), { status: 409 });
+  const convert = { projectId, action: 'convert-draft', itemId, repositoryId: 'repo' };
+  assert.equal((await editProject(convert)).item.type, 'ISSUE');
+  await assert.rejects(editProject({ ...convert, itemId: 'issue' }), { status: 409 });
+  await assert.rejects(editProject({ ...convert, repositoryId: 'readonly' }), { status: 403 });
+  await assert.rejects(editProject({ ...convert, projectId: 'other' }), { status: 403 });
   const calls = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(calls.length, 21);
+  assert.equal(calls.length, 23);
   assert.deepEqual(calls[0].variables.input, { projectId, itemId, fieldId, value: { text: '@file remains literal' } });
   assert.match(calls[1].query, /clearProjectV2ItemFieldValue/);
   assert.deepEqual(calls[4].variables.input, { projectId, contentId: 'content' });
   assert.deepEqual(calls[7].variables.input, { projectId, itemId, afterId: null });
-  assert.deepEqual(calls.slice(-12).map(({ variables }) => variables.input), [
+  assert.deepEqual(calls.slice(-14).map(({ variables }) => variables.input), [
     { draftIssueId: 'content', assigneeIds: ['user'] },
     { id: 'content', assigneeIds: [] },
     { pullRequestId: 'content', assigneeIds: ['user'] },
@@ -135,6 +153,8 @@ console.log(JSON.stringify({ data: { [operation]: result } }));
     { subjectId: 'content', body: '**Markdown**\n\n@mentions' },
     { issueId: 'content', stateReason: 'NOT_PLANNED' },
     { issueId: 'content' },
+    { draftIssueId: 'content', title: 'Edited' },
+    { itemId, repositoryId: 'repo' },
   ]);
 });
 

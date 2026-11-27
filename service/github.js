@@ -318,7 +318,12 @@ const writes = {
   updateProjectV2ItemFieldValue: ['UpdateProjectV2ItemFieldValueInput', 'projectV2Item { id }'],
   clearProjectV2ItemFieldValue: ['ClearProjectV2ItemFieldValueInput', 'projectV2Item { id }'],
   addProjectV2DraftIssue: ['AddProjectV2DraftIssueInput', 'projectItem { id type isArchived content { ... on DraftIssue { id title } } }'],
-  updateProjectV2DraftIssue: ['UpdateProjectV2DraftIssueInput', 'draftIssue { id }'],
+  updateProjectV2DraftIssue: ['UpdateProjectV2DraftIssueInput', 'draftIssue { id title body }'],
+  convertProjectV2DraftIssueItemToIssue: ['ConvertProjectV2DraftIssueItemToIssueInput', `item {
+    id type isArchived content { ... on Issue {
+      id title url number issueState: state stateReason status { ${issueStatus} } repository { nameWithOwner }
+    } }
+  }`],
   updateIssue: ['UpdateIssueInput', `issue { ${editedContent} }`],
   updateIssueIssueType: ['UpdateIssueIssueTypeInput', 'issue { id }'],
   addLabelsToLabelable: ['AddLabelsToLabelableInput', 'labelable { __typename }'],
@@ -417,6 +422,43 @@ export async function findProjectItem(projectId, link) {
 }
 
 const taskEdits = new Set();
+const draftConversions = new Set();
+const repositoryChoice = 'id nameWithOwner isArchived hasIssuesEnabled viewerCanCreateIssues';
+const canCreateRepositoryIssue = (repo) => repo?.viewerCanCreateIssues && repo.hasIssuesEnabled && !repo.isArchived;
+
+export async function listConversionRepositories(projectId, search, cursor) {
+  const id = requiredId(projectId);
+  const term = search.replace(/[^-\p{L}\p{N}_.\s]/gu, ' ').trim();
+  const exact = /^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/.exec(search);
+  let connection;
+  if (exact) {
+    const { repository } = await graphql(`query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) { ${repositoryChoice} }
+    }`, { owner: exact[1], name: exact[2] });
+    connection = { nodes: [repository] };
+  } else if (term) {
+    const { search: repositories } = await graphql(`query($terms: String!, $cursor: String) {
+      search(type: REPOSITORY, query: $terms, first: 30, after: $cursor) {
+        nodes { ... on Repository { ${repositoryChoice} } } ${pageInfo}
+      }
+    }`, { terms: `${term} in:name archived:false`, cursor });
+    connection = repositories;
+  } else {
+    const { node } = await graphql(`query($id: ID!, $cursor: String) {
+      node(id: $id) { ... on ProjectV2 {
+        repositories(first: 30, after: $cursor) { nodes { ${repositoryChoice} } ${pageInfo} }
+        ${cursor ? '' : `owner {
+          ... on Organization { repositories(first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ${repositoryChoice} } } }
+          ... on User { repositories(first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { ${repositoryChoice} } } }
+        }`}
+      } }
+    }`, { id, cursor });
+    connection = node?.repositories;
+    if (!cursor && !connection?.nodes?.length) connection = node?.owner?.repositories;
+  }
+  return { ...connection, nodes: (connection?.nodes ?? []).filter(canCreateRepositoryIssue) };
+}
+
 const metadataPermissions = {
   assignees: 'viewerCanAssign',
   labels: 'viewerCanLabel',
@@ -595,6 +637,30 @@ export async function editProject(body) {
   let input;
   switch (body.action) {
     case 'task': return editTask(projectId, body);
+    case 'convert-draft': {
+      const itemId = requiredId(body.itemId);
+      const repositoryId = requiredId(body.repositoryId);
+      if (draftConversions.has(itemId)) throw new RequestError(409, 'This draft is already being converted.');
+      draftConversions.add(itemId);
+      try {
+        const { item, repository } = await graphql(`query($itemId: ID!, $repositoryId: ID!) {
+          item: node(id: $itemId) { ... on ProjectV2Item {
+            isArchived project { id viewerCanUpdate } content { __typename }
+          } }
+          repository: node(id: $repositoryId) { ... on Repository { ${repositoryChoice} } }
+        }`, { itemId, repositoryId });
+        if (item?.project?.id !== projectId || !item.project.viewerCanUpdate || item.isArchived) {
+          throw new RequestError(403, 'You do not have permission to convert this project item.');
+        }
+        if (item.content?.__typename !== 'DraftIssue') throw new RequestError(409, 'This item is no longer a draft.');
+        if (!canCreateRepositoryIssue(repository)) throw new RequestError(403, 'You cannot create issues in this repository.');
+        const result = await runEdit('convertProjectV2DraftIssueItemToIssue', { itemId, repositoryId });
+        if (!result.item?.content?.url) throw new RequestError(502, 'GitHub did not confirm the conversion. Refresh before retrying.');
+        return { ok: true, item: result.item };
+      } finally {
+        draftConversions.delete(itemId);
+      }
+    }
     case 'edit-content': {
       const field = body.field;
       if (!['title', 'body'].includes(field) || typeof body.expected !== 'string' || typeof body.value !== 'string' ||
@@ -603,20 +669,29 @@ export async function editProject(body) {
       }
       const { node } = await graphql(`query($id: ID!) {
         node(id: $id) { ... on ProjectV2Item {
-          project { id } content { __typename
+          isArchived project { id viewerCanUpdate } content { __typename
+            ... on DraftIssue { id ${field} }
             ... on Issue { id ${field} viewerCanUpdate }
             ... on PullRequest { id ${field} viewerCanUpdate }
           }
         } }
       }`, { id: requiredId(body.itemId) });
       const content = node?.content;
-      if (node?.project?.id !== projectId || !content?.id || !content.viewerCanUpdate) {
+      const draft = content?.__typename === 'DraftIssue';
+      if (node?.project?.id !== projectId || !content?.id ||
+          !(draft ? node.project.viewerCanUpdate && !node.isArchived : content.viewerCanUpdate)) {
         throw new RequestError(403, 'You do not have permission to edit this item.');
       }
       if (content[field] !== body.expected) {
         throw new RequestError(409, 'This content changed on GitHub. Copy your changes and reopen the card before trying again.');
       }
       const pull = content.__typename === 'PullRequest';
+      if (draft) {
+        const result = await runEdit('updateProjectV2DraftIssue', {
+          draftIssueId: content.id, [field]: field === 'title' ? body.value.trim() : body.value,
+        });
+        return { ok: true, content: result.draftIssue };
+      }
       const result = await runEdit(pull ? 'updatePullRequest' : 'updateIssue', {
         [pull ? 'pullRequestId' : 'id']: content.id, [field]: field === 'title' ? body.value.trim() : body.value,
       });

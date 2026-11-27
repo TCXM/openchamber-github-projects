@@ -55,6 +55,9 @@ the checkout's absolute path in **Settings → Extensions** instead of its URL.
   board column and press Enter. Drafts created in single-select columns inherit
   the column value and open in the item drawer. Paste a GitHub issue or pull
   request URL into the same row to add an existing item.
+- Edit draft titles and Markdown descriptions in place. To convert a draft
+  without removing it from the project, choose **Convert to issue** in the
+  row, card, or item detail menu and select a repository.
 - Projects open in the first saved view, or in the requested view when a view
   link is supplied and still exists. Tabs show only GitHub's saved views.
   Projects without saved views show their items without a view tab.

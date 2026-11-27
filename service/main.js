@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { cacheAccount, editProject, findProjectItem, listAssignees, listCommentChoices, listMetadata, listOrganizations, listProjects, readEdits, readItem, readProject, readTimeline, RequestError } from './github.js';
+import { cacheAccount, editProject, findProjectItem, listAssignees, listCommentChoices, listConversionRepositories, listMetadata, listOrganizations, listProjects, readEdits, readItem, readProject, readTimeline, RequestError } from './github.js';
 import { createReadCache } from './read-cache.js';
 import { readAvatar } from './avatar.js';
 
@@ -63,6 +63,9 @@ createServer(async (req, res) => {
       ));
       case '/metadata': return json(res, 200, await listMetadata(
         params.get('projectId'), params.get('itemId'), params.get('field'), (params.get('search') ?? '').trim().slice(0, 100), cursor,
+      ));
+      case '/conversion-repositories': return json(res, 200, await listConversionRepositories(
+        params.get('projectId'), (params.get('search') ?? '').trim().slice(0, 100), cursor,
       ));
       case '/comment-choices': return json(res, 200, await listCommentChoices(
         params.get('kind'), params.get('repository'), (params.get('search') ?? '').trim().slice(0, 100), cursor,
