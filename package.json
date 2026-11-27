@@ -1,6 +1,6 @@
 {
   "name": "openchamber-github-projects",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "MIT",
   "description": "Browse GitHub Projects in OpenChamber using the server's GitHub CLI login.",
